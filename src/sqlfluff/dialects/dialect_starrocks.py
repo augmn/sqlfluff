@@ -57,9 +57,56 @@ starrocks_dialect.add(
             type="engine_type",
         )
     ),
+    #新增
+    PartitionSpecGrammar=Sequence(
+        "PARTITION",
+        Bracketed(
+            Delimited(
+                Sequence(
+                    Ref("ColumnReferenceSegment"),
+                    Sequence(
+                        Ref("EqualsSegment"),
+                        Ref("LiteralGrammar"),
+                        optional=True,
+                    ),
+                )
+            )
+        ),
+    ),
 )
 
 
+class AlterTableStatementSegment(BaseSegment):
+    """An `ALTER TABLE` statement for StarRocks."""
+    
+    type = "alter_table_statement"
+    match_grammar = Sequence(
+        "ALTER",
+        "TABLE",
+        Ref("TableReferenceSegment"),
+        OneOf(
+            Sequence("ADD", "COLUMN", Ref("ColumnDefinitionSegment")),
+            Sequence("DROP", "COLUMN", Ref("ColumnReferenceSegment")),
+            Sequence("MODIFY", "COLUMN", Ref("ColumnDefinitionSegment")),
+            Sequence("RENAME", "TO", Ref("TableReferenceSegment")),
+            Sequence("ADD", "PARTITION", Ref("PartitionSegment")),
+            Sequence("DROP", "PARTITION", Ref("ObjectReferenceSegment")),
+        )
+    )
+
+class CreateMaterializedViewStatementSegment(BaseSegment):
+    """A `CREATE MATERIALIZED VIEW` statement for StarRocks."""
+    
+    type = "create_materialized_view_statement"
+    match_grammar = Sequence(
+        "CREATE",
+        "MATERIALIZED",
+        "VIEW",
+        Ref("IfNotExistsGrammar", optional=True),
+        Ref("TableReferenceSegment"),
+        Sequence("AS", Ref("SelectableGrammar")),
+        Sequence("PROPERTIES", Bracketed(Delimited(Ref("QuotedLiteralSegment"))), optional=True)
+    )
 class CreateTableStatementSegment(mysql.CreateTableStatementSegment):
     """A `CREATE TABLE` statement.
 
@@ -329,34 +376,18 @@ class CreateRoutineLoadDataSourcePropertiesSegment(BaseSegment):
         Ref("QuotedLiteralSegment"), Ref("EqualsSegment"), Ref("QuotedLiteralSegment")
     )
 
-
-"""Grammar for STOP ROUTINE LOAD statement in StarRocks."""
-
-
-class StopRoutineLoadStatementSegment(BaseSegment):
-    """A `STOP ROUTINE LOAD` statement.
-
-    Stops a running routine load job.
-
-    STOP ROUTINE LOAD FOR [db_name.]<job_name>
-    """
-
-    type = "stop_routine_load_statement"
+class DropTableStatementSegment(BaseSegment):
+    """A `DROP TABLE` statement for StarRocks."""
+    type = "drop_table_statement"
     match_grammar = Sequence(
-        "STOP",
-        "ROUTINE",
-        "LOAD",
-        "FOR",
-        OneOf(
-            # db_name.job_name format
-            Sequence(
-                Ref("DatabaseReferenceSegment"),
-                Ref("DotSegment"),
-                Ref("ObjectReferenceSegment"),
-            ),
-            # job_name only format
-            Ref("ObjectReferenceSegment"),
-        ),
+        "DROP",
+        Ref.keyword("TEMPORARY", optional=True),
+        "TABLE",
+        Ref("IfExistsGrammar", optional=True),
+        Ref("TableReferenceSegment"),
+        Sequence("CASCADE", optional=True),
+        Sequence("RESTRICT", optional=True),
+        Ref.keyword("FORCE", optional=True),
     )
 
 
@@ -391,15 +422,171 @@ class ResumeRoutineLoadStatementSegment(BaseSegment):
         Ref("ObjectReferenceSegment"),
     )
 
+class SetStatementSegment(BaseSegment):
+    """A `SET` statement for StarRocks."""
+    
+    type = "set_statement"
+    match_grammar = Sequence(
+        "SET",
+        OneOf(
+            Sequence(
+                Ref("VariableReferenceSegment"),
+                Ref("EqualsSegment"),
+                Ref("ExpressionSegment")
+            ),
+            Sequence(
+                "GLOBAL",
+                Ref("VariableReferenceSegment"),
+                Ref("EqualsSegment"),
+                Ref("ExpressionSegment")
+            )
+        )
+    )
+"""Grammar for STOP ROUTINE LOAD statement in StarRocks."""
+
+class StopRoutineLoadStatementSegment(BaseSegment):
+    """A `STOP ROUTINE LOAD` statement.
+
+    Stops a running routine load job.
+
+    STOP ROUTINE LOAD FOR [db_name.]<job_name>
+    """
+
+    type = "stop_routine_load_statement"
+    match_grammar = Sequence(
+        "STOP",
+        "ROUTINE",
+        "LOAD",
+        "FOR",
+        OneOf(
+            # db_name.job_name format
+            Sequence(
+                Ref("DatabaseReferenceSegment"),
+                Ref("DotSegment"),
+                Ref("ObjectReferenceSegment"),
+            ),
+            # job_name only format
+            Ref("ObjectReferenceSegment"),
+        ),
+    )
+
+
+class TruncateTableStatementSegment(BaseSegment):
+    """A `TRUNCATE TABLE` statement for StarRocks."""
+    
+    type = "truncate_table_statement"
+    match_grammar = Sequence(
+        "TRUNCATE",
+        "TABLE",
+        Ref("TableReferenceSegment"),
+        Sequence("PARTITION", Ref("ObjectReferenceSegment"), optional=True)
+    )
+
+class ValuesClauseSegment(BaseSegment):
+    """A `VALUES` clause for INSERT statements."""
+    
+    type = "values_clause"
+    match_grammar = Sequence(
+        "VALUES",
+        Delimited(
+            Bracketed(
+                Delimited(Ref("ExpressionSegment"))
+            )
+        )
+    )
+
+class InsertStatementSegment(BaseSegment):
+    """An `INSERT` statement for StarRocks."""
+
+    type = "insert_statement"
+    match_grammar = Sequence(
+        "INSERT",
+        OneOf(
+            Sequence(
+                "OVERWRITE",
+                OneOf(
+                    Sequence(
+                        Ref("TableReferenceSegment"),
+                        Ref("PartitionSpecGrammar", optional=True),
+                        Ref("IfNotExistsGrammar", optional=True),
+                        Ref("SelectableGrammar"),
+                    ),
+                    # Sequence(
+                    #     Sequence("LOCAL", optional=True),
+                    #     "DIRECTORY",
+                    #     Ref("QuotedLiteralSegment"),
+                    #     Ref("RowFormatClauseSegment", optional=True),
+                    #     Ref("StoredAsGrammar", optional=True),
+                    #     Ref("SelectableGrammar"),
+                    # ),
+                ),
+            ),
+            Sequence(
+                "INTO",
+                Ref("TableReferenceSegment"),
+                Ref("PartitionSpecGrammar", optional=True),
+                OneOf(
+                    Ref("SelectableGrammar"),
+                    Ref("ValuesClauseSegment"),
+                ),
+            ),
+        ),
+    )
+
+class WithClauseSegment(BaseSegment):
+    """A `WITH` clause for Common Table Expressions (CTEs)."""
+    
+    type = "with_clause"
+    match_grammar = Sequence(
+        "WITH",
+        Delimited(
+            Sequence(
+                Ref("ObjectReferenceSegment"),  # CTE name
+                Sequence("AS", Bracketed(Ref("SelectableGrammar"))),  # CTE definition
+                Sequence("MATERIALIZED", optional=True)  # Materialized CTE support
+            )
+        )
+    )
+
+
+
+class InsertWithStatementSegment(BaseSegment):
+    """An `INSERT` statement with `WITH` clause support."""
+    
+    type = "insert_with_statement"
+    match_grammar = Sequence(
+        Ref("WithClauseSegment", optional=True),  # WITH clause
+        Ref("InsertStatementSegment")  # INSERT statement
+    )
+
+# Update StatementSegment to include WITH and INSERT combination
+class StatementSegment(mysql.StatementSegment):
+    """Overriding StatementSegment to allow for additional segment parsing."""
+    
+    match_grammar = mysql.StatementSegment.match_grammar.copy(
+        insert=[
+            Ref("InsertWithStatementSegment"),
+            # ... existing inserts ...
+        ]
+    )
 
 class StatementSegment(mysql.StatementSegment):
     """Overriding StatementSegment to allow for additional segment parsing."""
 
     match_grammar = mysql.StatementSegment.match_grammar.copy(
         insert=[
+            Ref("CreateMaterializedViewStatementSegment"),#新增
             Ref("CreateRoutineLoadStatementSegment"),
             Ref("StopRoutineLoadStatementSegment"),
             Ref("PauseRoutineLoadStatementSegment"),
             Ref("ResumeRoutineLoadStatementSegment"),
+            Ref("InsertStatementSegment"),#新增
+            Ref("WithClauseSegment"),#新增
+            Ref("InsertWithStatementSegment"),#新增
+            Ref("AlterTableStatementSegment"),#新增
+            Ref("TruncateTableStatementSegment"),#新增
+            Ref("SetStatementSegment"),#新增
+            Ref("DropTableStatementSegment"),#新增
+
         ]
     )
